@@ -2,19 +2,24 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Auth;
-use App\Models\User;
 use App\Models\Book;
-use App\Models\BookCategory;
+use App\Models\Checkout;
+use App\Models\CheckoutBook;
 use App\Models\SubscriptionPackage;
 use App\Models\SubscriptionPackageUser;
-use App\Models\Checkout;
-use Laravel\Mcp\WebClient;
+use App\Models\User;
+use App\Services\Midtrans\CheckoutStatusSynchronizer;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
 
 class UserController extends Controller
 {
+    public function __construct(protected CheckoutStatusSynchronizer $statusSynchronizer)
+    {
+        //
+    }
+
     public function index()
     {
         return view('login');
@@ -36,22 +41,22 @@ class UserController extends Controller
         $validateDate = $request->validate([
             'name' => ['required', 'min:3'],
             'email' => ['required', 'email', 'unique:users,email'],
-            'password' => ['required', 'min:8', 'max:12']
+            'password' => ['required', 'min:8', 'max:12'],
         ],
-        [
-            'name.required' => 'Nama lengkap harus diisi',
-            'name.min' => 'Nama lengkap harus diisi dengan minimal 3 huruf',
-            'email.require' => 'Email harus diisi',
-            'email.unique' => 'Email sudah terdaftar, gunakam email lainnya',
-            'password.required' => 'Password harus diisi',
-            'password.min' => 'Password harus diisi dengan minimal 8 karakter',
-            'password.max' => 'Password harus diisi dengan maksimal 12 karakter'
-        ]); 
+            [
+                'name.required' => 'Nama lengkap harus diisi',
+                'name.min' => 'Nama lengkap harus diisi dengan minimal 3 huruf',
+                'email.require' => 'Email harus diisi',
+                'email.unique' => 'Email sudah terdaftar, gunakam email lainnya',
+                'password.required' => 'Password harus diisi',
+                'password.min' => 'Password harus diisi dengan minimal 8 karakter',
+                'password.max' => 'Password harus diisi dengan maksimal 12 karakter',
+            ]);
 
         User::create([
             'name' => $validateDate['name'],
             'email' => $validateDate['email'],
-            'password' => Hash::make($validateDate['password'])
+            'password' => Hash::make($validateDate['password']),
         ]);
 
         return redirect()->route('login')->with('success', 'Berhasil membuat akun! Silakan Login.');
@@ -61,24 +66,26 @@ class UserController extends Controller
     {
         $validateData = $request->validate([
             'email' => ['required'],
-            'password' => ['required']
+            'password' => ['required'],
         ]);
 
-        if(Auth::attempt($validateData)){
+        if (Auth::attempt($validateData)) {
             $request->session()->regenerate();
-            if (Auth::user()->role == "admin") {
+            if (Auth::user()->role == 'admin') {
                 return redirect()->route('admin.dashboard')->with('success', 'Anda telah login sebagai admin!');
             } else {
                 return redirect()->route('home')->with('success', 'Anda telah login!');
             }
-            
+
         } else {
             return redirect()->route('login')->with('error', 'Email dan password tidak sesuai. Silakan coba lagi!');
         }
     }
 
-    public function logout(){
+    public function logout()
+    {
         Auth::logout();
+
         return redirect()->route('home')->with('success', 'Anda sudah logout');
     }
 
@@ -119,16 +126,17 @@ class UserController extends Controller
         $latestBook = Book::orderBy('created_at', 'desc')->limit(10)->get();
         $freeBook = Book::where('price', 0)->orderBy('created_at', 'desc')->limit(6)->get();
         $subscriptionPackages = SubscriptionPackage::orderBy('created_at', 'desc')->limit(3)->get();
+
         return view('home', compact('latestBook', 'freeBook', 'subscriptionPackages'));
     }
 
     public function search(Request $request)
     {
         $query = $request->input('q');
-        // LIKE mencari data yang mirip kata yang di cari 
-        //orwhere mencari data dari field lain
-        $books = Book::where('title', 'like', '%' . $query . '%')
-            ->orWhere('writer', 'like', '%' . $query . '%')
+        // LIKE mencari data yang mirip kata yang di cari
+        // orwhere mencari data dari field lain
+        $books = Book::where('title', 'like', '%'.$query.'%')
+            ->orWhere('writer', 'like', '%'.$query.'%')
             ->get();
 
         return view('search-results', compact('books', 'query'));
@@ -138,13 +146,19 @@ class UserController extends Controller
     {
         $userId = Auth::id();
 
-        // Koleksi Buku : menghitung jumlah data dari table checkouts sesuai dengan id pengguna
-        $checkoutCount = Checkout::where('user_id', $userId)->count();
+        // sinkronkan transaksi yang masih pending dengan status terbaru dari Midtrans
+        // (fallback ketika webhook tidak bisa menjangkau server lokal)
+        if (config('midtrans.auto_sync')) {
+            $this->statusSynchronizer->syncPendingForUser($userId);
+        }
+
+        // Koleksi Buku : menghitung jumlah buku dari seluruh riwayat pembelian (checkout) pengguna
+        $checkoutCount = CheckoutBook::whereRelation('checkout', 'user_id', $userId)->count();
 
         // Langganan : menghitung jumlah data dari table subscription_package_users sesuai dengan id pengguna
         $subscriptionCount = SubscriptionPackageUser::where('user_id', $userId)->count();
 
-        // Dropdown Filter Jenis Langganan : secara default menampilkan daftar transaksi dari Paket Langganan
+        // Dropdown Filter Jenis Transaksi : secara default menampilkan daftar transaksi dari Paket Langganan
         $filter = $request->get('filter', 'paket');
 
         // Daftar pembelian paket langganan pengguna
@@ -153,7 +167,7 @@ class UserController extends Controller
             ->orderBy('created_at', 'desc')
             ->get();
 
-        // Daftar pembelian buku pengguna (jika filter Buku dipilih)
+        // Daftar pembelian buku pengguna (jika filter Checkout dipilih)
         $checkouts = Checkout::with('checkoutBooks.book')
             ->where('user_id', $userId)
             ->orderBy('created_at', 'desc')
@@ -167,4 +181,4 @@ class UserController extends Controller
             'checkouts'
         ));
     }
-}   
+}

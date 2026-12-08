@@ -53,7 +53,7 @@
                             <label class="form-label text-muted small mb-1">Jenis Transaksi</label>
                             <select name="filter" class="form-select form-select-sm" style="min-width: 170px;" onchange="this.form.submit()">
                                 <option value="paket" {{ $filter == 'paket' ? 'selected' : '' }}>Paket Langganan</option>
-                                <option value="buku" {{ $filter == 'buku' ? 'selected' : '' }}>Buku</option>
+                                <option value="checkout" {{ $filter == 'checkout' ? 'selected' : '' }}>Checkout</option>
                             </select>
                         </form>
                     </div>
@@ -105,25 +105,52 @@
                         @else
                             <div class="d-flex flex-column gap-3">
                                 @foreach($checkouts as $checkout)
+                                    @php
+                                        $statusBadge = match ($checkout->status) {
+                                            'paid' => 'bg-success-lt text-success',
+                                            'pending' => 'bg-warning-lt text-warning',
+                                            default => 'bg-danger-lt text-danger',
+                                        };
+                                    @endphp
                                     <div class="card border p-3 shadow-none mb-0">
                                         <div class="d-flex justify-content-between align-items-center mb-2">
                                             <div class="text-muted small">
-                                                {{ $checkout->created_at ? $checkout->created_at->format('d M Y, H:i') : '-' }}
+                                                {{ $checkout->order_code }}
+                                                @if($checkout->created_at)
+                                                    &middot; {{ $checkout->created_at->format('d M Y, H:i') }}
+                                                @endif
                                             </div>
-                                            <span class="badge bg-success-lt text-success fw-bold">Transaksi Sukses</span>
+                                            <span class="badge {{ $statusBadge }} fw-bold">
+                                                {{ strtoupper($checkout->status) }}
+                                            </span>
                                         </div>
                                         <div class="d-flex justify-content-between align-items-end">
                                             <div>
                                                 <h4 class="fw-bold mb-2">Pembelian Buku ({{ $checkout->total_book }} Buku)</h4>
+                                                @if($checkout->checkoutBooks->isNotEmpty())
+                                                    <div class="text-muted small mb-2">
+                                                        @foreach($checkout->checkoutBooks as $checkoutBook)
+                                                            <div class="d-flex justify-content-between gap-4">
+                                                                <span class="text-dark">{{ $checkoutBook->book->title ?? '-' }}</span>
+                                                                <span>Rp {{ number_format($checkoutBook->price ?? 0, 0, ',', '.') }}</span>
+                                                            </div>
+                                                        @endforeach
+                                                    </div>
+                                                @endif
                                                 <span class="badge bg-secondary-lt text-dark px-2 py-1">
-                                                    Metode: {{ $checkout->payment_method }}
+                                                    Metode: {{ $checkout->payment_method ?: '-' }}
                                                 </span>
                                             </div>
                                             <div class="text-end">
                                                 <div class="text-muted small mb-1">Total Pembayaran</div>
-                                                <div class="fw-bold fs-3 text-dark">
-                                                    Rp {{ number_format($sub->checkout->total_price ?? 0, 0, ',', '.') }}
+                                                <div class="fw-bold fs-3 text-dark mb-2">
+                                                    Rp {{ number_format($checkout->total_price ?? 0, 0, ',', '.') }}
                                                 </div>
+                                                @if($checkout->status === 'paid')
+                                                    <a href="{{ route('checkout.pdf', $checkout->id) }}" class="btn btn-danger btn-sm">
+                                                        Download PDF
+                                                    </a>
+                                                @endif
                                             </div>
                                         </div>
                                     </div>

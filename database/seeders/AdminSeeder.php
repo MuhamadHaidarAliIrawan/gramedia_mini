@@ -13,13 +13,16 @@ class AdminSeeder extends Seeder
      */
     public function run(): void
     {
-        User::updateOrCreate(
+        $admin = User::updateOrCreate(
             ['email' => 'admin@gmail.com'],
             [
                 'name' => 'Adminstrator',
                 'password' => Hash::make('admin123'),
-                'role' => 'admin',
             ]
         );
+
+        // Kolom role tidak termasuk atribut Fillable di model User,
+        // jadi harus diisi lewat forceFill agar tidak diabaikan.
+        $admin->forceFill(['role' => 'admin'])->save();
     }
 }

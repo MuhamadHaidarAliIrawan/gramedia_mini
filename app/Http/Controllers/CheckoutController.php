@@ -2,17 +2,24 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Cart;
 use App\Models\Checkout;
+use App\Models\CheckoutBook;
+use App\Services\Midtrans\CallbackService;
+use App\Services\Midtrans\CheckoutStatusSynchronizer;
+use App\Services\Midtrans\CreateSnapTokenService;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use App\Models\Cart;
 use Illuminate\Support\Facades\DB;
-use App\Models\CheckoutBook;
-use App\Services\Midtrans\CreateSnapTokenService;
-use App\Services\Midtrans\CallbackService;
 
 class CheckoutController extends Controller
 {
+    public function __construct(protected CheckoutStatusSynchronizer $statusSynchronizer)
+    {
+        //
+    }
+
     /**
      * Display a listing of the resource.
      */
@@ -34,7 +41,7 @@ class CheckoutController extends Controller
      */
     public function store(Request $request)
     {
-        //dd($request->all());
+        // dd($request->all());
         $request->validate([
             // selected_carts berjenis array min 1 item yg dipilih
             'selected_carts' => ['required', 'array', 'min:1'],
@@ -54,12 +61,11 @@ class CheckoutController extends Controller
         // membuat array harga item keranjang
         // ['11' => 8000, '12' => 9000] : item 1 harga 8000, item 2 harga 9000
         $prices = $selectedCarts->mapWithKeys(
-            fn($row) =>
-                [
-                    //harganya sesuai pilihan, beli seharga buku/paket langganan
-                    $row->id => $row->subscription_package_id == NULL ?
-                        $row->book->price : $row->subscriptionPackage->price
-                ]
+            fn ($row) => [
+                // harganya sesuai pilihan, beli seharga buku/paket langganan
+                $row->id => $row->subscription_package_id == null ?
+                    $row->book->price : $row->subscriptionPackage->price,
+            ]
         );
         $totalPrice = $prices->sum();
 
@@ -72,7 +78,7 @@ class CheckoutController extends Controller
                 'total_price' => $totalPrice, // saat ini belum ada tambahan pengiriman
                 'total_book' => $selectedCarts->count(),
                 'status' => 'pending', // belum dibayar
-                'order_code' => 'ORD-' . time(), // generate unik code order
+                'order_code' => 'ORD-'.time(), // generate unik code order
             ]);
             // 2. simpan satu satu data yang di checkout
             foreach ($selectedCarts as $item) {
@@ -85,13 +91,15 @@ class CheckoutController extends Controller
             }
             // 3. hapus buku dari keranjang
             Cart::whereIn('id', $request->selected_carts)->delete();
-            //jika berhasil ketiganya, sahkan perubahan di db 
+            // jika berhasil ketiganya, sahkan perubahan di db
             DB::commit();
-            //panggil fungsi show dari routing untuk meminta dan mengambil snaptoken dari midtrans
+
+            // panggil fungsi show dari routing untuk meminta dan mengambil snaptoken dari midtrans
             return redirect()->route('checkout.show', $checkout->id);
         } catch (\Throwable $th) {
             DB::rollBack(); // menarik perubahan (ctrl z), kalau adaerr di try
             dd($th); // cek detail erroe (HANYA DIGUNAKAN SEBELUM DI HOSTING)
+
             return redirect()->back()->with('error', 'Terjadi kesalahan saat checkout. Silahkan coba lagi!');
         }
     }
@@ -102,8 +110,13 @@ class CheckoutController extends Controller
     public function show($id)
     {
         $checkout = Checkout::findOrFail($id);
+
+        // sinkronkan status pembayaran terlebih dahulu, supaya checkout yang sudah
+        // dibayar (walaupun webhook tidak masuk saat lokal) langsung berstatus paid
+        $this->statusSynchronizer->sync($checkout);
+
         $snapToken = $checkout->snap_token;
-        if (is_null($snapToken)) {
+        if ($checkout->status === 'pending' && is_null($snapToken)) {
             // If snap token is still NULL, generate snap token and save it to database
 
             $midtrans = new CreateSnapTokenService($checkout);
@@ -115,6 +128,7 @@ class CheckoutController extends Controller
 
         return view('user.checkout.show', compact('checkout', 'snapToken'));
     }
+
     /**
      * Show the form for editing the specified resource.
      */
@@ -143,40 +157,36 @@ class CheckoutController extends Controller
     {
         $callback = new CallbackService;
 
-        if ($callback->isSignatureKeyVerified()) {
-            $checkout = $callback->getCheckout();
-
-            if ($callback->isSuccess()) {
-                $checkout->update([
-                    'status' => 'paid',
-                    'payment' => $callback->getPaymentType(),
-                    'paid_date' => now(),
-                ]);
-            }
-
-            if ($callback->isSuccess()) {
-                $checkout->update([
-                    'status' => 'expired',
-                ]);
-            }
-
-            if ($callback->isCancelled()) {
-                $checkout->update([
-                    'status' => 'failed',
-                ]);
-            }
-
-            return response()
-                ->json([
-                    'success' => true,
-                    'message' => 'Notification successfully processed',
-                ]);
-        } else {
+        if (! $callback->isSignatureKeyVerified()) {
             return response()
                 ->json([
                     'error' => true,
                     'message' => 'Signature key not verified',
                 ], 403);
         }
+
+        $checkout = $callback->getCheckout();
+
+        if ($checkout) {
+            $this->statusSynchronizer->applyStatus($checkout, $callback->getNotification());
+        }
+
+        return response()
+            ->json([
+                'success' => true,
+                'message' => 'Notification successfully processed',
+            ]);
+    }
+
+    public function exportPDF($id)
+    {
+        // pastikan struk hanya bisa diunduh oleh pemilik transaksi
+        $checkout = Checkout::with(['checkoutBooks', 'checkoutBooks.book'])
+            ->where('user_id', Auth::id())
+            ->findOrFail($id);
+        $pdf = Pdf::loadView('user.checkout.pdf', compact('checkout'));
+
+        // di bawah ini code untuk setting namanya di ambil dari order_code
+        return $pdf->download($checkout->order_code.'.pdf');
     }
 }

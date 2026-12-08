@@ -94,7 +94,7 @@
                     </div>
                     <div class="col-md-6">
                         {{-- Form Pencarian Buku Berdasarkan Judul --}}
-                        <form method="GET" action="{{ route('subscription.show', $subscriptionPackage->id) }}"
+                        <form method="GET" action="{{ route('subscriptions.show', $subscriptionPackage->id) }}"
                             class="d-flex gap-2">
                             <div class="input-icon w-100">
                                 <input type="text" name="search" value="{{ $search }}" class="form-control"
@@ -107,7 +107,7 @@
                                 Cari
                             </button>
                             @if($search)
-                                <a href="{{ route('subscription.show', $subscriptionPackage->id) }}"
+                                <a href="{{ route('subscriptions.show', $subscriptionPackage->id) }}"
                                     class="btn btn-outline-secondary" title="Hapus Pencarian">
                                     <i class="fa-solid fa-xmark"></i>
                                 </a>
@@ -128,7 +128,7 @@
                         <p class="mb-0">
                             Tidak ada buku dengan judul <b>"{{ $search }}"</b> pada paket langganan
                             <b>{{ $subscriptionPackage->name_package }}</b>.
-                            <a href="{{ route('subscription.show', $subscriptionPackage->id) }}" class="alert-link ms-1">Reset
+                            <a href="{{ route('subscriptions.show', $subscriptionPackage->id) }}" class="alert-link ms-1">Reset
                                 pencarian</a> untuk melihat semua buku.
                         </p>
                     @else

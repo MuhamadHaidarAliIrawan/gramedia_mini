@@ -17,14 +17,18 @@
                     </div>
                 @endforeach
                 <hr>
-                <h3 class="text-right">Total Harga : Rp {{ number_format($checkout->total_price, 0, ',', '.
-                        ') }}</h3>
+                <h3 class="text-right">Total Harga : Rp {{ number_format($checkout->total_price, 0, ',', '.') }}</h3>
                 @if ($checkout->status == 'pending')
-                    <button class="btn btn-primary" id="pay-button">Pay Now</button>
+                    <a href="{{ route('checkout.pdf', $checkout->id) }}" class="btn btn-danger">Print PDF</a>
+                    <button class="btn btn-success" id="pay-button">Pay Now</button>
+                @elseif ($checkout->status == 'paid')
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span class="text-success">Payment successful</span>
+                        <a href="{{ route('checkout.pdf', $checkout->id) }}" class="btn btn-danger">Print PDF</a>
+                    </div>
                 @else
-                    Payment successful
+                    <p class="text-danger mb-0">Pembayaran {{ $checkout->status }}</p>
                 @endif
-
             </div>
         </div>
     </div>
@@ -35,29 +39,31 @@
     </script>
     <script>
         const payButton = document.querySelector('#pay-button');
-        payButton.addEventListener('click', function (e) {
-            e.preventDefault();
+        if (payButton) {
+            payButton.addEventListener('click', function (e) {
+                e.preventDefault();
 
-            snap.pay('{{ $snapToken }}', {
-                // Optional
-                onSuccess: function (result) {
-                    window.location.reload
-                    /* You may add your own js here, this is just example */
-                    // document.getElementById('result-json').innerHTML += JSON.stringify(result, null, 2);
-                },
-                // Optional
-                onPending: function (result) {
-                    /* You may add your own js here, this is just example */
-                    // document.getElementById('result-json').innerHTML += JSON.stringify(result, null, 2);
-                    console.log(result)
-                },
-                // Optional
-                onError: function (result) {
-                    /* You may add your own js here, this is just example */
-                    // document.getElementById('result-json').innerHTML += JSON.stringify(result, null, 2);
-                    console.log(result)
-                }
+                snap.pay('{{ $snapToken }}', {
+                    // Optional
+                    onSuccess: function (result) {
+                        window.location.reload();
+                        /* You may add your own js here, this is just example */
+                        // document.getElementById('result-json').innerHTML += JSON.stringify(result, null, 2);
+                    },
+                    // Optional
+                    onPending: function (result) {
+                        /* You may add your own js here, this is just example */
+                        // document.getElementById('result-json').innerHTML += JSON.stringify(result, null, 2);
+                        console.log(result)
+                    },
+                    // Optional
+                    onError: function (result) {
+                        /* You may add your own js here, this is just example */
+                        // document.getElementById('result-json').innerHTML += JSON.stringify(result, null, 2);
+                        console.log(result)
+                    }
+                });
             });
-        });
+        }
     </script>
 @endpush

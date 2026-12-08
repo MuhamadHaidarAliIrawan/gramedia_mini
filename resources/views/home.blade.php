@@ -65,7 +65,7 @@
 <div class="row g-4">
     @forelse($subscriptionPackages as $package)
     <div class="col-md-4">
-        <a href="{{ route('subscription.show', $package->id) }}" class="text-decoration-none">
+        <a href="{{ route('subscriptions.show', $package->id) }}" class="text-decoration-none">
             <div class="card h-100 subscription-card" style="background: linear-gradient(135deg, #ffffff 0%, {{ $package->color }} 100%); cursor: pointer; transition: transform 0.2s, box-shadow 0.2s;">
                 <div class="card-body row align-items-center">
                     <div class="col-4 text-center">
